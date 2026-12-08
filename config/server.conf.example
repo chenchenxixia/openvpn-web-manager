@@ -1,0 +1,33 @@
+port 1194
+proto udp
+dev tun
+ca ca.crt
+cert server.crt
+key server.key
+dh dh.pem
+auth SHA256
+tls-crypt tc.key
+topology subnet
+server 10.8.0.0 255.255.255.0
+push "redirect-gateway def1 bypass-dhcp"
+push "dhcp-option DNS 8.8.8.8"
+push "dhcp-option DNS 8.8.4.4"
+push "block-outside-dns"
+ifconfig-pool-persist ipp.tt
+keepalive 1 12
+cipher AES-128-GCM
+user nobody
+group nobody
+persist-key
+persist-tun
+verb 3
+explicit-exit-notify
+verify-client-cert none
+auth-user-pass-verify /etc/openvpn/verify.sh via-file
+username-as-common-name
+client-config-dir /etc/openvpn/ccd
+status /etc/openvpn/openvpn-status.log 1
+management 127.0.0.1 7505
+max-clients 100
+script-security 2
+duplicate-cn

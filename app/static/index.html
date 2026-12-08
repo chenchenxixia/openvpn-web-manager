@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OpenVPN 管理中心</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#f0f2f5;color:#1f2937;font-size:15px;line-height:1.55}
+.login-wrap{display:flex;justify-content:center;align-items:center;height:100vh;background:linear-gradient(135deg,#667eea,#764ba2)}
+.login-box{background:#fff;padding:40px;border-radius:12px;box-shadow:0 10px 40px rgba(0,0,0,.2);width:360px}
+.login-box h2{text-align:center;margin-bottom:24px;color:#4f46e5}
+.login-box input{width:100%;padding:13px;margin-bottom:16px;border:1px solid #ddd;border-radius:8px;font-size:15px}
+.login-box button{width:100%;padding:12px;background:#4f46e5;color:#fff;border:0;border-radius:8px;font-size:15px;cursor:pointer}
+.login-box button:hover{background:#4338ca}
+.login-msg{color:#dc2626;font-size:13px;text-align:center;margin-bottom:12px;min-height:18px}
+.app{display:none}
+.topbar{background:#fff;padding:0 24px;height:56px;display:flex;align-items:center;box-shadow:0 1px 4px rgba(0,0,0,.08);position:sticky;top:0;z-index:10}
+.topbar h1{font-size:20px;color:#4f46e5;margin-right:40px}
+.nav{display:flex;gap:4px;flex:1}
+.nav a{padding:9px 16px;border-radius:6px;cursor:pointer;font-size:15px;color:#4b5563;text-decoration:none}
+.nav a:hover{background:#eef2ff;color:#4f46e5}
+.nav a.active{background:#4f46e5;color:#fff}
+.logout{color:#dc2626;cursor:pointer;font-size:14px}
+.container{padding:24px;max-width:1400px;margin:0 auto}
+.page{display:none}
+.page.active{display:block}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin-bottom:24px}
+.card{background:#fff;padding:20px;border-radius:10px;box-shadow:0 1px 3px rgba(0,0,0,.06)}
+.card .label{color:#6b7280;font-size:14px;margin-bottom:10px}
+.card .value{font-size:25px;font-weight:600;color:#1f2937}
+.card .value.ok{color:#16a34a}.card .value.bad{color:#dc2626}
+.panel{background:#fff;padding:20px;border-radius:10px;box-shadow:0 1px 3px rgba(0,0,0,.06);margin-bottom:20px}
+.panel h3{margin-bottom:18px;font-size:18px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{background:#f9fafb;padding:13px;text-align:left;color:#6b7280;font-weight:600;border-bottom:1px solid #eee}
+td{padding:13px;border-bottom:1px solid #f3f4f6}
+tr:hover td{background:#fafbff}
+.btn{padding:7px 13px;border:0;border-radius:6px;cursor:pointer;font-size:13px;color:#fff;margin-right:4px}
+.btn-primary{background:#4f46e5}.btn-danger{background:#dc2626}.btn-warn{background:#f59e0b}.btn-ok{background:#16a34a}.btn-gray{background:#6b7280}
+.btn-sm{padding:5px 10px;font-size:12px}
+.badge{padding:3px 10px;border-radius:12px;font-size:12px}
+.badge-ok{background:#dcfce7;color:#16a34a}.badge-bad{background:#fee2e2;color:#dc2626}
+.toolbar{display:flex;gap:10px;margin-bottom:16px;align-items:center;flex-wrap:wrap}
+.toolbar input,.toolbar select{padding:10px 14px;border:1px solid #ddd;border-radius:6px;font-size:14px}
+.pager{display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:14px;font-size:14px}
+.pager button{padding:5px 10px;border:1px solid #ddd;background:#fff;border-radius:5px;cursor:pointer}
+textarea.conf{width:100%;height:400px;font-family:ui-monospace,Consolas,monospace;font-size:14px;padding:14px;border:1px solid #ddd;border-radius:8px;line-height:1.6}
+.form-grid label{font-size:14px;color:#6b7280;display:block;margin-bottom:6px}
+.form-grid input,.form-grid select,.form-grid textarea{width:100%;padding:11px 12px;border:1px solid #ddd;border-radius:6px;font-size:15px}
+.form-grid textarea{resize:vertical;min-height:80px;font-family:inherit;line-height:1.5}
+.modal-bg{display:none;position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:100;justify-content:center;align-items:center}
+.modal{background:#fff;padding:24px;border-radius:12px;width:480px;max-height:90vh;overflow:auto}
+.modal h3{margin-bottom:16px}
+.empty{color:#9ca3af;text-align:center;padding:30px}
+.toast{position:fixed;top:70px;right:24px;background:#1f2937;color:#fff;padding:12px 20px;border-radius:8px;z-index:200;display:none}
+.btn-lg{padding:0 18px;height:40px;font-size:14px;border-radius:6px;display:inline-flex;align-items:center;white-space:nowrap}
+.btn-lg:hover{opacity:.88}
+.btn-ghost{background:#fff;border:1px solid #d8dbe2;color:#374151}
+.btn-ghost:hover{border-color:#4f46e5;color:#4f46e5;opacity:1}
+.ops{display:inline-flex;gap:6px;flex-wrap:wrap;align-items:center}
+.ops .btn{margin:0}
+.cfg-head{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding-bottom:16px;margin-bottom:20px;border-bottom:1px solid #f0f0f0}
+.cfg-head h3{margin:0;font-size:18px}
+.cfg-sub{font-size:13px;color:#6b7280}
+.cfg-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-left:auto}
+.cfg-sep{width:1px;height:22px;background:#e5e7eb;margin:0 4px}
+.m-file{font-family:ui-monospace,Consolas,monospace;font-size:12px;background:#eef2ff;color:#4f46e5;padding:2px 8px;border-radius:4px}
+.m-size{font-size:12px;color:#9ca3af}
+.m-foot{display:flex;align-items:center;gap:10px;padding:12px 20px;border-top:1px solid #f0f0f0;background:#fcfcfd;flex:0 0 auto}
+.m-foot .hint2{font-size:12px;color:#6b7280}
+.btn-row{display:flex;align-items:center;gap:10px;justify-content:flex-end;margin-top:16px}
+.modal.wide{width:82vw;max-width:1200px;height:86vh;padding:0;display:flex;flex-direction:column;overflow:hidden}
+.modal.wide .m-head{display:flex;align-items:center;gap:12px;padding:14px 20px;border-bottom:1px solid #f0f0f0;flex:0 0 auto}
+.modal.wide .m-head h3{margin:0;font-size:16px;color:#1f2937}
+.modal.wide .m-head .spacer{flex:1}
+.modal.wide .m-head .hint{font-size:12px;color:#dc2626}
+.modal.wide textarea.conf{flex:1;border:0;border-radius:0;resize:none;height:auto;min-height:0}
+.form-grid{display:grid;grid-template-columns:1fr;gap:18px}
+.opt-group{font-size:15px;color:#374151;font-weight:600;margin:26px 0 16px;padding-bottom:8px;border-bottom:1px solid #f3f4f6}
+.opt-group:first-child{margin-top:6px}
+.opt-label{font-size:14px;color:#374151;display:block;margin-bottom:8px}
+.opt-label .i{cursor:help;color:#9ca3af;margin-left:3px}
+.row-flex{display:flex;gap:8px;align-items:center}
+.row-flex input{flex:1}
+.opt-check{display:flex;align-items:center;gap:10px;height:46px}
+.opt-check input{width:16px;height:16px}
+.tip{position:fixed;z-index:300;max-width:380px;background:#1f2937;color:#fff;padding:12px 14px;border-radius:8px;font-size:13.5px;line-height:1.65;white-space:pre-line;display:none;box-shadow:0 6px 20px rgba(0,0,0,.28);pointer-events:none}
+.opt-label .i{font-weight:400}
+.opt-row{display:flex;gap:28px;flex-wrap:wrap;margin-bottom:20px}
+.opt-row > div{flex:1 1 0;min-width:260px}
+.opt-row input:not([type=checkbox]),.opt-row select{width:100%;padding:11px 12px;border:1px solid #ddd;border-radius:6px;font-size:15px;background:#fff}
+.opt-row textarea.rt{width:100%;min-height:92px;padding:11px 12px;border:1px solid #ddd;border-radius:6px;font-size:15px;font-family:ui-monospace,Consolas,monospace;resize:vertical;line-height:1.6;background:#fff}
+.warn-hint{color:#dc2626;font-size:13px;margin-top:7px;line-height:1.5}
+.user-menu{position:relative;cursor:pointer}
+.user-menu .uname{display:flex;align-items:center;gap:6px;padding:8px 12px;border-radius:6px;color:#374151;font-size:14px;background:#f3f4f6}
+.user-menu .uname:hover{background:#e5e7eb}
+.umenu{display:none;position:absolute;right:0;top:calc(100% + 6px);background:#fff;border:1px solid #e5e7eb;border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.12);min-width:160px;z-index:50;overflow:hidden}
+.umenu.show{display:block}
+.umenu a{display:block;padding:10px 14px;font-size:14px;color:#374151;cursor:pointer;text-decoration:none}
+.umenu a:hover{background:#f3f4f6;color:#4f46e5}
+.acct-layout{display:flex;gap:20px;align-items:flex-start}
+.group-panel{width:260px;flex:0 0 260px;margin-bottom:0}
+.gnode{display:flex;align-items:center;gap:6px;padding:7px 8px;border-radius:6px;cursor:pointer;font-size:14px;color:#374151}
+.gnode:hover{background:#f3f4f6}
+.gnode.sel{background:#eef2ff;color:#4f46e5;font-weight:600}
+.gnode .gname{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gnode .gops{display:none;gap:2px;flex-shrink:0}
+.gnode:hover .gops{display:inline-flex}
+.gnode .gops button{border:0;background:transparent;cursor:pointer;font-size:12px;padding:2px 3px;color:#6b7280;border-radius:3px}
+.gnode .gops button:hover{background:#e5e7eb;color:#374151}
+.gcount{color:#9ca3af;font-size:12px;margin-left:4px}
+.gdef{font-size:11px;background:#eef2ff;color:#4f46e5;border-radius:4px;padding:1px 5px;margin-left:6px;font-weight:600}
+.gempty{color:#9ca3af;text-align:center;padding:18px 0;font-size:13px}
+.rmk{display:inline-block;max-width:150px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}
+</style>
+</head>
+<body>
+<!-- 登录 -->
+<div class="login-wrap" id="loginPage">
+  <div class="login-box">
+    <h2>🔐 OpenVPN 管理中心</h2>
+    <div class="login-msg" id="loginMsg"></div>
+    <input id="loginUser" placeholder="管理员用户名" value="admin">
+    <input id="loginPass" type="password" placeholder="密码">
+    <button onclick="doLogin()">登 录</button>
+  </div>
+</div>
+
+<!-- 主界面 -->
+<div class="app" id="app">
+  <div class="topbar">
+    <h1>OpenVPN 管理</h1>
+    <div class="nav" id="nav">
+      <a data-page="overview" class="active">📊 首页</a>
+      <a data-page="accounts">👥 账号管理</a>
+      <a data-page="history">📜 连接历史</a>
+      <a data-page="logs">📝 操作日志</a>
+      <a data-page="config">⚙️ 服务配置</a>
+    </div>
+    <div class="user-menu" id="userMenu">
+      <span class="uname" onclick="toggleUserMenu(event)">👤 <span id="adminName">admin</span> ▾</span>
+      <div class="umenu" id="umenu">
+        <a onclick="openPassModal();toggleUserMenu(event)">🔑 修改密码</a>
+        <a onclick="doLogout()">🚪 退出登录</a>
+      </div>
+    </div>
+  </div>
+  <div class="container">
+
+    <!-- 首页 -->
+    <div class="page active" id="page-overview">
+      <div class="cards" id="overviewCards"></div>
+      <div class="panel">
+        <h3>🖥️ 在线客户端 (<span id="onlineCount">0</span>)</h3>
+        <table><thead><tr>
+          <th>姓名</th><th>账号</th><th>VPN IP</th><th>客户端 IP</th>
+          <th>↑ 上行速率</th><th>↓ 下行速率</th><th>上线时间</th><th>连接时长</th><th>操作</th>
+        </tr></thead><tbody id="clientBody"></tbody></table>
+        <div class="empty" id="clientEmpty" style="display:none">当前无客户端在线</div>
+      </div>
+    </div>
+
+    <!-- 账号管理 -->
+    <div class="page" id="page-accounts">
+      <div class="acct-layout">
+        <div class="panel group-panel">
+          <div class="toolbar" style="margin-bottom:10px">
+            <b>📂 分组</b>
+            <span style="flex:1"></span>
+            <button class="btn btn-primary btn-sm" onclick="openGroupModal()">＋ 新增</button>
+          </div>
+          <div id="groupTree"></div>
+        </div>
+        <div class="panel" style="flex:1;min-width:0">
+          <div class="toolbar">
+            <input id="acctSearch" placeholder="搜索账号/姓名" style="width:200px" oninput="loadAccounts(1)">
+            <select id="acctSize" onchange="loadAccounts(1)">
+              <option value="10">每页 10</option><option value="20">每页 20</option>
+              <option value="50">每页 50</option><option value="100">每页 100</option>
+            </select>
+            <span style="flex:1"></span>
+            <button class="btn btn-ghost" onclick="openCfgModal()">📄 客户端配置</button>
+            <button class="btn btn-ok" onclick="downloadClientCfg()">⬇ 下载客户端配置</button>
+            <button class="btn btn-primary" onclick="openAcctModal()">+ 新增账号</button>
+          </div>
+          <table><thead><tr>
+            <th>姓名</th><th>账号</th><th>分组</th><th>手机号</th><th>固定 IP</th><th>在线数上限</th>
+            <th>有效期</th><th>状态</th><th>备注</th><th>操作</th>
+          </tr></thead><tbody id="acctBody"></tbody></table>
+          <div class="pager" id="acctPager"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 连接历史 -->
+    <div class="page" id="page-history">
+      <div class="panel">
+        <div class="toolbar">
+          <input id="histSearch" placeholder="搜索账号" style="width:200px" oninput="loadHistory(1)">
+          <select id="histSize" onchange="loadHistory(1)"><option value="10">每页 10</option><option value="20">每页 20</option><option value="50">每页 50</option></select>
+        </div>
+        <table><thead><tr>
+          <th>账号</th><th>VPN IP</th><th>客户端 IP</th><th>上线时间</th><th>下线时间</th><th>连接时长</th><th>状态</th>
+        </tr></thead><tbody id="histBody"></tbody></table>
+        <div class="pager" id="histPager"></div>
+      </div>
+    </div>
+
+    <!-- 操作日志 -->
+    <div class="page" id="page-logs">
+      <div class="panel">
+        <table><thead><tr><th>时间</th><th>操作人</th><th>动作</th><th>详情</th></tr></thead><tbody id="logBody"></tbody></table>
+        <div class="pager" id="logPager"></div>
+      </div>
+    </div>
+
+    <!-- 服务配置 -->
+    <div class="page" id="page-config">
+      <div class="panel">
+        <div class="cfg-head">
+          <h3>⚙️ 服务配置</h3>
+          <span class="cfg-sub" id="confInfo"></span>
+          <div class="cfg-actions">
+            <button class="btn btn-ghost btn-lg" onclick="loadConfig()">↻ 重新加载</button>
+            <button class="btn btn-ghost btn-lg" onclick="openConfModal()">✏️ 编辑源文件</button>
+            <span class="cfg-sep"></span>
+            <button class="btn btn-warn btn-lg" onclick="restartService()">🔄 重启服务</button>
+            <button class="btn btn-primary btn-lg" onclick="saveConfig()">💾 保存配置</button>
+          </div>
+        </div>
+        <div id="optForm"></div>
+      </div>
+    </div>
+
+    <!-- 源文件编辑弹窗 -->
+    <div class="modal-bg" id="confModal" onclick="if(event.target===this)closeConfModal()">
+      <div class="modal wide">
+        <div class="m-head">
+          <h3>✏️ 编辑源文件</h3>
+          <span class="m-file">server.conf</span>
+          <span class="hint">谨慎修改，认证必需行不可删</span>
+          <span class="spacer"></span>
+          <span class="m-size" id="confMeta"></span>
+        </div>
+        <textarea class="conf" id="confText" spellcheck="false" oninput="updConfMeta()"></textarea>
+        <div class="m-foot">
+          <span class="hint2">保存后立即写回 server.conf，需重启服务生效</span>
+          <span class="spacer"></span>
+          <button class="btn btn-ghost btn-lg" onclick="reloadConfModal()">↻ 重载</button>
+          <button class="btn btn-ghost btn-lg" onclick="closeConfModal()">✕ 取消</button>
+          <button class="btn btn-primary btn-lg" onclick="saveConfigRaw()">💾 保存</button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- 账号弹窗 -->
+<div class="modal-bg" id="acctModal">
+  <div class="modal">
+    <h3 id="acctModalTitle">新增账号</h3>
+    <div class="form-grid">
+      <div><label>姓名</label><input id="f_name"></div>
+      <div><label>账号 <span id="f_username_ro" style="color:#9ca3af"></span></label><input id="f_username"></div>
+      <div><label>密码（留空随机生成）</label><input id="f_password"></div>
+      <div><label>分组</label><select id="f_group"><option value="">（未分组）</option></select></div>
+      <div><label>手机号（选填）</label><input id="f_phone" placeholder="如 13800138000"></div>
+      <div><label>固定 IP（可选）</label><input id="f_fixedip" placeholder="如 10.8.0.50"></div>
+      <div><label>同账号在线数</label><input id="f_maxonline" type="number" value="1" min="1"></div>
+      <div><label>有效期（天，留空永久）</label><input id="f_days" type="number"></div>
+      <div><label>或指定到期日</label><input id="f_date" type="date"></div>
+      <div><label>备注（选填）</label><textarea id="f_remark" rows="3" placeholder="备注信息，可多行"></textarea></div>
+    </div>
+    <div id="f_msg" style="color:#dc2626;font-size:12px;margin-top:10px;min-height:16px"></div>
+    <div class="btn-row">
+      <button class="btn btn-ghost btn-lg" onclick="closeAcctModal()">✕ 取消</button>
+      <button class="btn btn-primary btn-lg" onclick="saveAccount()">💾 保存</button>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<!-- 修改密码弹窗 -->
+<div class="modal-bg" id="passModal">
+  <div class="modal">
+    <h3>🔑 修改密码</h3>
+    <div class="form-grid">
+      <div><label>旧密码</label><input id="p_old" type="password"></div>
+      <div><label>新密码</label><input id="p_new" type="password"></div>
+      <div><label>确认新密码</label><input id="p_new2" type="password"></div>
+    </div>
+    <div id="p_msg" style="color:#dc2626;font-size:12px;margin-top:10px;min-height:16px"></div>
+    <div class="btn-row">
+      <button class="btn btn-ghost btn-lg" onclick="closePassModal()">✕ 取消</button>
+      <button class="btn btn-primary btn-lg" onclick="changePass()">💾 保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 客户端配置弹窗 -->
+<div class="modal-bg" id="cfgModal" onclick="if(event.target===this)closeCfgModal()">
+  <div class="modal">
+    <h3>📄 客户端配置文件</h3>
+    <div class="form-grid">
+      <div><label>服务器地址（客户端配置 remote）<span class="i" data-tip="客户端 .ovpn 里 remote 的地址。\n· 局域网/内网客户端：填 NAS 局域网 IP（如 192.168.1.10）\n· 远程/外网客户端：填公网 IP 或 DDNS 域名，并需在路由器把 UDP 1194 端口转发到 NAS 内网 IP\n· 公网 IP 会变化时建议用 DDNS 域名；无公网 IP 需走内网穿透\n· 保存后重新点「下载客户端配置」即用新地址">ⓘ</span></label>
+        <input id="cfgAddr" placeholder="如 vpn.example.com 或 192.168.1.10"></div>
+      <div><label>当前端口（跟随服务端配置）<span class="i" data-tip="客户端 .ovpn 的 remote 端口，始终跟随「服务配置 → 服务端口」，下载时实时读取，无需在此单独修改。\n· 改动服务端口保存并重启后，重新点「下载客户端配置」即用新端口\n· 已发给设备的旧 .ovpn 需重新下载才能连新端口">ⓘ</span></label>
+        <input id="cfgPort" readonly style="background:#f3f4f6;color:#6b7280"></div>
+    </div>
+    <div id="cfgMsg" style="color:#dc2626;font-size:12px;margin-top:10px;min-height:16px"></div>
+    <div class="btn-row">
+      <button class="btn btn-ghost btn-lg" onclick="closeCfgModal()">✕ 取消</button>
+      <button class="btn btn-primary btn-lg" onclick="saveClientCfg()">💾 保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- 分组弹窗 -->
+<div class="modal-bg" id="groupModal" onclick="if(event.target===this)closeGroupModal()">
+  <div class="modal">
+    <h3 id="groupModalTitle">新增分组</h3>
+    <div class="form-grid">
+      <div><label>分组名</label><input id="g_name"></div>
+      <div><label>上级分组（根分组=默认分组）</label><select id="g_parent"></select></div>
+    </div>
+    <div id="g_msg" style="color:#dc2626;font-size:12px;margin-top:10px;min-height:16px"></div>
+    <div class="btn-row">
+      <button class="btn btn-ghost btn-lg" onclick="closeGroupModal()">✕ 取消</button>
+      <button class="btn btn-primary btn-lg" onclick="saveGroup()">💾 保存</button>
+    </div>
+  </div>
+</div>
+
+<script src="/static/app.js?v=5"></script>
+</body>
+</html>
