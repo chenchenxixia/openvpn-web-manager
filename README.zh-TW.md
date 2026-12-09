@@ -136,6 +136,13 @@ cp .env.example .env
 docker compose up -d --build manager
 ```
 
+已發布預建置映像：`chenchenxixi/openvpn-web-manager:latest`（Docker Hub）。不想在本機建置可直接使用：
+
+```bash
+docker pull chenchenxixi/openvpn-web-manager:latest
+OVPN_MANAGER_IMAGE=chenchenxixi/openvpn-web-manager:latest docker compose up -d --no-build manager
+```
+
 開啟 `http://<主機IP>:8089`，用 `.env` 裡的管理員帳號登入。
 
 ### 5. 新建帳號並下發設定

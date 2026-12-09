@@ -16,6 +16,7 @@ services:
 
   manager:
     build: .
+    image: ${OVPN_MANAGER_IMAGE:-openvpn-web-manager:latest}
     container_name: openvpn-manager
     restart: unless-stopped
     network_mode: host

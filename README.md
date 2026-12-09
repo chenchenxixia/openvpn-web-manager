@@ -134,6 +134,13 @@ cp .env.example .env
 docker compose up -d --build manager
 ```
 
+A prebuilt image is published on Docker Hub as `chenchenxixi/openvpn-web-manager:latest`. To use it instead of building locally:
+
+```bash
+docker pull chenchenxixi/openvpn-web-manager:latest
+OVPN_MANAGER_IMAGE=chenchenxixi/openvpn-web-manager:latest docker compose up -d --no-build manager
+```
+
 Open `http://<host-ip>:8089` and log in with the administrator account from `.env`.
 
 ### 5. Create an account and deliver the config
