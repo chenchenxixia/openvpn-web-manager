@@ -1,6 +1,6 @@
 # OpenVPN Web Manager
 
-[English](README.md) | [简体中文](README.zh-CN.md) | **繁體中文**
+[English](README.en.md) | [简体中文](README.md) | **繁體中文**
 
 一個給 OpenVPN 用的輕量 Web 管理面板：**帳號密碼驗證 + 帳號/群組管理 + 線上狀態 + 伺服器設定 + 用戶端設定一鍵下發**。
 
@@ -88,8 +88,8 @@
 ├── Dockerfile
 ├── docker-compose.yml
 ├── .env.example
-├── README.md
-├── README.zh-CN.md
+├── README.md                 # 简体中文（預設）
+├── README.en.md              # English
 └── README.zh-TW.md
 ```
 
