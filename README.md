@@ -31,12 +31,13 @@ If these upstream projects help you, please give them a star ⭐.
   - Groups (tree structure with a default group), fixed IP, per-account online limit
   - Enable/disable, phone number, multi-line notes
   - Search, pagination, one-click `.ovpn` download
+  - Edit dialog shows the stored password; export the current page (filtered + paged) as CSV including passwords
 - **Group management** — tree groups, sorting, rename, delete (the default group cannot be deleted).
 - **Server configuration** — edit port, protocol, VPN subnet, max clients, keepalive, pushed routes, etc. online; `server.conf` can also be edited directly.
 - **Client configuration** — maintain a single `remote` address and generate `.ovpn` files on the fly using the current `server.conf` port/protocol (with CA and tls-crypt key embedded).
 - **Connection history / audit log** — SQLite records connection sessions and all administrative actions.
 - **Certificate backup** — one-click bundle of CA, server certificate, keys, account database, and configuration (store it safely after downloading).
-- **Administrator** — default account plus password change after login.
+- **Administrator** — default account plus password change after login; the login page includes a "Forgot password?" hint with an in-container reset command.
 
 ---
 
@@ -74,6 +75,7 @@ If these upstream projects help you, please give them a star ⭐.
 ├── app/
 │   ├── app.py                 # backend (HTTP API + monitoring + Docker control)
 │   ├── verify.sh              # OpenVPN auth-user-pass-verify script
+│   ├── reset-pass.sh          # Reset the administrator password inside the container
 │   └── static/
 │       ├── index.html
 │       └── app.js
@@ -169,14 +171,22 @@ Open `http://<host-ip>:8089` and log in with the administrator account from `.en
 
 The administrator account/password are written **only when the database is initialized for the first time**; afterwards use **Change password** in the top-right corner of the panel.
 
+If you forget the administrator password, run this inside the manager container and replace `<new-password>` with a password of at least 6 characters:
+
+```sh
+sh /etc/openvpn/reset-pass.sh <new-password>
+```
+
+It is equivalent to `python3 /app/app.py reset-password <new-password>`.
+
 ---
 
 ## Accounts and authentication
 
-`accounts.tsv` is tab-separated with 10 columns:
+`accounts.tsv` is tab-separated with 11 columns:
 
 ```
-username  pass_hash  expire_ts  group  fixed_ip  max_online  name  enabled  phone  remark
+username  pass_hash  expire_ts  group  fixed_ip  max_online  name  enabled  phone  remark  password
 ```
 
 | Column | Description |
@@ -191,8 +201,9 @@ username  pass_hash  expire_ts  group  fixed_ip  max_online  name  enabled  phon
 | 8 | Enabled (`1`/`0`) |
 | 9 | Phone number |
 | 10 | Notes (JSON-encoded, multi-line supported) |
+| 11 | Plaintext password (for display/export; empty for accounts created before this column existed) |
 
-`app/verify.sh` reads this file during OpenVPN authentication: it checks that the account exists, is enabled, has a matching password hash, and has not expired. Fixed IPs are delivered through `ccd/<username>` (`ifconfig-push`).
+`app/verify.sh` reads this file during OpenVPN authentication: it checks that the account exists, is enabled, has a matching password hash, and has not expired. Column 11 is only used by the panel to display and export passwords; `verify.sh` still validates against column 2. Accounts created before column 11 was introduced have it empty and need a password reset in the edit dialog before the password can be viewed. Fixed IPs are delivered through `ccd/<username>` (`ifconfig-push`).
 
 > Note: fixed IPs use `topology subnet`; the `ifconfig-push` netmask must match the VPN subnet. After changing the VPN subnet, update every account with a fixed IP.
 
@@ -229,6 +240,8 @@ All endpoints except `/api/login` require `Authorization: Bearer <token>`.
 | GET | `/api/clients` | Online clients |
 | POST | `/api/client/<cn>/<action>` | `kill` / `block` / `unblock` / `limit` |
 | GET/POST | `/api/accounts` | List / create accounts |
+| GET | `/api/accounts/export` | Export the current filtered page as CSV (includes passwords) |
+| GET | `/api/accounts/<username>` | Account details (includes password) |
 | PUT/DELETE | `/api/accounts/<username>` | Update / delete an account |
 | GET | `/api/accounts/<username>/ovpn` | Download that account's `.ovpn` |
 | GET/POST | `/api/groups` | List / create groups |
@@ -255,7 +268,7 @@ This is an **internal-network management tool**. Please note:
 3. Mounting `docker.sock` is equivalent to host root access; restrict who can reach the container and panel.
 4. The certificate backup contains the **CA private key, server private key, and account database**. Store it offline and never commit it to a repository.
 5. A `.ovpn` file contains the CA certificate and tls-crypt key — it is equivalent to a server trust credential. Do not share it publicly.
-6. Account passwords are stored as unsalted SHA-256 (matching the OpenVPN `verify.sh` check). This project is designed as a lightweight internal tool, not for high-security environments.
+6. Account passwords are stored as unsalted SHA-256 in column 2 (matching the OpenVPN `verify.sh` check). Column 11 also stores the plaintext password so the panel can display and export it — restrict access to the data directory and backups accordingly. This project is designed as a lightweight internal tool, not for high-security environments.
 
 The repository's `.gitignore` excludes certificates, keys, the account database, SQLite databases, logs, and `.ovpn` files. Still, double-check before committing.
 

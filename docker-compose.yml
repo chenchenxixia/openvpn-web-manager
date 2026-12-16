@@ -24,6 +24,8 @@ services:
       - openvpn
     volumes:
       - ./data:/etc/openvpn
+      # 忘记管理员密码时的容器内重置脚本
+      - ./app/reset-pass.sh:/etc/openvpn/reset-pass.sh:ro
       # 用于重启 VPN 容器、在容器内执行 iptables / tc
       - /var/run/docker.sock:/var/run/docker.sock
     environment:

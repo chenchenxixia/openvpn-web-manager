@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """OpenVPN Web 管理后端 (Python 标准库零依赖)"""
-import http.server, socketserver, json, os, re, sqlite3, hashlib, secrets, time, threading, fcntl, socket, subprocess, http.client, ipaddress, calendar
+import http.server, socketserver, json, os, re, sqlite3, hashlib, secrets, time, threading, fcntl, socket, subprocess, http.client, ipaddress, calendar, csv, io, sys
 from urllib.parse import urlparse, parse_qs
 
 DATA = os.environ.get("OVPN_DATA_DIR", "/etc/openvpn")   # 数据卷（与 openvpn 容器共享）
@@ -56,7 +56,7 @@ def audit(user, action, detail=""):
     c = db(); c.execute("INSERT INTO auditlog(ts,user,action,detail) VALUES(?,?,?,?)", (int(time.time()), user, action, detail)); c.commit(); c.close()
 
 # ---------- Accounts (TSV) ----------
-# 字段: username, pass_hash, expire_ts, group, fixed_ip, max_online, name, enabled(1/0), phone, remark(JSON)
+# 字段: username, pass_hash, expire_ts, group, fixed_ip, max_online, name, enabled(1/0), phone, remark(JSON), password(明文, 供查看/导出; 旧账号为空)
 def read_accounts():
     out = []
     if not os.path.exists(TSV): return out
@@ -64,7 +64,7 @@ def read_accounts():
         for line in f:
             line = line.rstrip("\n")
             if not line.strip(): continue
-            p = (line.split("\t") + [""] * 10)[:10]
+            p = (line.split("\t") + [""] * 11)[:11]
             try:
                 remark = json.loads(p[9]) if p[9] else ""
             except Exception:
@@ -72,7 +72,7 @@ def read_accounts():
             out.append({"username": p[0], "pass_hash": p[1], "expire_ts": int(p[2] or 0),
                         "group": p[3], "fixed_ip": p[4] or "0", "max_online": int(p[5] or 1),
                         "name": p[6], "enabled": 0 if p[7] == "0" else 1,
-                        "phone": p[8], "remark": remark})
+                        "phone": p[8], "remark": remark, "password": p[10]})
     return out
 
 def write_accounts(accs):
@@ -82,7 +82,8 @@ def write_accounts(accs):
             f.write("\t".join([a["username"], a["pass_hash"], str(a["expire_ts"]), a["group"],
                                a["fixed_ip"] or "0", str(a["max_online"]), a["name"],
                                "0" if not a.get("enabled", 1) else "1",
-                               a.get("phone") or "", json.dumps(a.get("remark") or "", ensure_ascii=False)]) + "\n")
+                               a.get("phone") or "", json.dumps(a.get("remark") or "", ensure_ascii=False),
+                               a.get("password") or ""]) + "\n")
     os.replace(tmp, TSV)
     os.chmod(TSV, 0o644)
 
@@ -387,6 +388,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             ("GET", "/api/overview"): self.api_overview,
             ("GET", "/api/clients"): self.api_clients,
             ("GET", "/api/accounts"): self.api_accounts_list,
+            ("GET", "/api/accounts/export"): self.api_accounts_export,
             ("POST", "/api/accounts"): self.api_accounts_create,
             ("GET", "/api/config"): self.api_config_get,
             ("POST", "/api/config"): self.api_config_save,
@@ -418,6 +420,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.api_groups_update(parts[2], user)
         if m == "DELETE" and len(parts) == 3 and parts[1] == "groups":
             return self.api_groups_delete(parts[2], user)
+        if m == "GET" and len(parts) == 3 and parts[1] == "accounts":
+            return self.api_account_detail(parts[2], user)
         if m == "GET" and len(parts) == 4 and parts[1] == "accounts" and parts[3] == "ovpn":
             return self.api_ovpn(parts[2])
         self._send(404, {"error": "not found"})
@@ -504,20 +508,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(200, {"ok": True, "msg": "已限速 %sMbps" % mbps})
         return self._send(400, {"error": "unknown action"})
     # ---- accounts ----
-    def api_accounts_list(self, q, user):
-        search = q.get("search", [""])[0].strip().lower()
-        grp = q.get("group", [""])[0].strip()
-        page = max(int(q.get("page", ["1"])[0]), 1)
-        size = min(max(int(q.get("size", ["10"])[0]), 1), 100)
-        online = {c["cn"] for c, _ in [(x, None) for x in parse_status()[0]]}
+    def _account_query(self, search, grp):
+        search = (search or "").strip().lower()
+        online = {c["cn"] for c in parse_status()[0]}
         now = int(time.time())
         gs = read_groups()
         gids = set()
         if grp:
             gids.add(grp); gids |= _desc_ids(gs, grp)
-        accs = read_accounts()
         rows = []
-        for a in accs:
+        for a in read_accounts():
             if search and search not in a["username"].lower() and search not in a["name"].lower():
                 continue
             if gids and a.get("group") not in gids:
@@ -529,10 +529,64 @@ class Handler(http.server.BaseHTTPRequestHandler):
                          "expire_ts": a["expire_ts"], "expired": expired,
                          "enabled": a.get("enabled", 1),
                          "phone": a.get("phone") or "", "remark": a.get("remark") or "",
-                         "online": a["username"] in online})
+                         "online": a["username"] in online,
+                         "password": a.get("password") or ""})
+        return rows
+    def api_accounts_list(self, q, user):
+        search = q.get("search", [""])[0].strip()
+        grp = q.get("group", [""])[0].strip()
+        page = max(int(q.get("page", ["1"])[0]), 1)
+        size = min(max(int(q.get("size", ["10"])[0]), 1), 100)
+        rows = self._account_query(search, grp)
         total = len(rows)
         rows = rows[(page - 1) * size: page * size]
+        for r in rows:
+            r.pop("password", None)
         return self._send(200, {"total": total, "page": page, "size": size, "list": rows})
+    def api_account_detail(self, username, user):
+        acc = next((a for a in read_accounts() if a["username"] == username), None)
+        if not acc:
+            return self._send(404, {"error": "账号不存在"})
+        gs = read_groups()
+        now = int(time.time())
+        expired = acc["expire_ts"] != 0 and acc["expire_ts"] < now
+        return self._send(200, {"username": acc["username"], "name": acc["name"],
+                                "group": acc.get("group") or "",
+                                "group_name": _group_name(gs, acc.get("group") or ""),
+                                "fixed_ip": acc["fixed_ip"], "max_online": acc["max_online"],
+                                "expire_ts": acc["expire_ts"], "expired": expired,
+                                "enabled": acc.get("enabled", 1),
+                                "phone": acc.get("phone") or "",
+                                "remark": acc.get("remark") or "",
+                                "password": acc.get("password") or ""})
+    def api_accounts_export(self, q, user):
+        search = q.get("search", [""])[0].strip()
+        grp = q.get("group", [""])[0].strip()
+        page = max(int(q.get("page", ["1"])[0]), 1)
+        size = min(max(int(q.get("size", ["10"])[0]), 1), 100)
+        allrows = self._account_query(search, grp)
+        rows = allrows[(page - 1) * size: page * size]
+        buf = io.StringIO()
+        w = csv.writer(buf, lineterminator="\r\n")
+        w.writerow(["姓名", "账号", "密码", "分组", "手机号", "固定IP", "同账号在线数", "有效期", "状态", "备注"])
+        for r in rows:
+            expire = time.strftime("%Y-%m-%d", time.localtime(r["expire_ts"])) if r["expire_ts"] else "永久"
+            status = "已过期" if r["expired"] else ("启用" if r["enabled"] else "停用")
+            w.writerow([r["name"], r["username"], r["password"], r["group_name"], r["phone"],
+                        "" if r["fixed_ip"] == "0" else r["fixed_ip"], r["max_online"],
+                        expire, status, r["remark"]])
+        data = ("\ufeff" + buf.getvalue()).encode("utf-8")
+        fn = "accounts_page%d.csv" % page
+        self.send_response(200)
+        self.send_header("Content-Type", "text/csv; charset=utf-8")
+        self.send_header("Content-Disposition", "attachment; filename=%s" % fn)
+        self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
+        self.send_header("Pragma", "no-cache")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        try: self.wfile.write(data)
+        except: pass
+        audit(user, "export_accounts", "page=%d size=%d count=%d" % (page, size, len(rows)))
     def api_accounts_create(self, q, user):
         b = self._body()
         username = (b.get("username") or "").strip()
@@ -551,7 +605,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         acc = {"username": username, "pass_hash": sha256(pwd), "expire_ts": expire_ts,
                "group": gid, "fixed_ip": b.get("fixed_ip") or "0",
                "max_online": int(b.get("max_online") or 1), "name": b.get("name") or username,
-               "enabled": 1, "phone": b.get("phone") or "", "remark": b.get("remark") or ""}
+               "enabled": 1, "phone": b.get("phone") or "", "remark": b.get("remark") or "",
+               "password": pwd}
         accs.append(acc)
         with LOCK: write_accounts(accs)
         sync_ccd(username, acc["fixed_ip"])
@@ -579,7 +634,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             target["expire_ts"] = 0
         pwd = b.get("password")
         newpwd = pwd if pwd else (secrets.token_urlsafe(10) if b.get("reset_pwd") else None)
-        if newpwd: target["pass_hash"] = sha256(newpwd)
+        if newpwd:
+            target["pass_hash"] = sha256(newpwd)
+            target["password"] = newpwd
         with LOCK: write_accounts(accs)
         sync_ccd(username, target["fixed_ip"])
         audit(user, "update_account", username)
@@ -1076,5 +1133,17 @@ def main():
         print("[WARN] 正在使用默认管理员密码 admin123，请登录后立即修改，或设置 OVPN_ADMIN_PASS 环境变量。")
     httpd.serve_forever()
 
+def reset_admin_password_cli(pwd):
+    if not pwd or len(pwd) < 6:
+        print("密码至少 6 位")
+        return 1
+    init_db()
+    set_setting("admin_pass", sha256(pwd))
+    audit("cli", "reset_admin_pass", "")
+    print("管理员密码已重置，请返回登录页用新密码登录")
+    return 0
+
 if __name__ == "__main__":
+    if len(sys.argv) >= 2 and sys.argv[1] == "reset-password":
+        sys.exit(reset_admin_password_cli(sys.argv[2] if len(sys.argv) >= 3 else ""))
     main()

@@ -33,12 +33,13 @@
   - 群組（樹狀結構，含預設群組）、固定 IP、同帳號上線數上限
   - 啟用/停用、手機號碼、多行備註
   - 搜尋、分頁、一鍵下載 `.ovpn`
+  - 編輯視窗顯示目前密碼；可依目前篩選與分頁匯出本頁帳號為 CSV（含密碼）
 - **群組管理**：樹狀群組、排序、改名、刪除（預設群組不可刪）。
 - **伺服器設定**：連接埠、通訊協定、VPN 網段、最大連線數、keepalive、推送路由等線上修改；也可直接編輯 `server.conf`。
 - **用戶端設定**：統一維護 `remote` 位址，依目前 `server.conf` 的連接埠/通訊協定即時產生 `.ovpn`（內含 CA 與 tls-crypt 金鑰）。
 - **連線歷史 / 操作稽核**：SQLite 記錄連線流水與所有管理操作。
 - **憑證備份**：一鍵打包 CA、伺服器憑證、金鑰、帳號資料庫、設定（下載後請妥善保管）。
-- **管理員**：預設帳號 + 登入後修改密碼。
+- **管理員**：預設帳號 + 登入後修改密碼；登入頁內建「忘記密碼？」提示與容器內重設指令。
 
 ---
 
@@ -76,6 +77,7 @@
 ├── app/
 │   ├── app.py                 # 後端（HTTP API + 監控 + Docker 控制）
 │   ├── verify.sh              # OpenVPN auth-user-pass-verify 腳本
+│   ├── reset-pass.sh          # 在容器內重設管理員密碼的腳本
 │   └── static/
 │       ├── index.html
 │       └── app.js
@@ -171,14 +173,22 @@ OVPN_MANAGER_IMAGE=chenchenxixi/openvpn-web-manager:latest docker compose up -d 
 
 管理員帳號/密碼只在**資料庫首次初始化**時寫入；之後修改請用面板右上角「修改密碼」。
 
+如果忘記了管理員密碼，在 `openvpn-manager` 容器內執行以下指令即可重設（把 `新密碼` 換成至少 6 位的新密碼）：
+
+```sh
+sh /etc/openvpn/reset-pass.sh 新密碼
+```
+
+等價於 `python3 /app/app.py reset-password 新密碼`。
+
 ---
 
 ## 帳號與驗證
 
-`accounts.tsv` 以 Tab 分隔，共 10 欄：
+`accounts.tsv` 以 Tab 分隔，共 11 欄：
 
 ```
-username  pass_hash  expire_ts  group  fixed_ip  max_online  name  enabled  phone  remark
+username  pass_hash  expire_ts  group  fixed_ip  max_online  name  enabled  phone  remark  password
 ```
 
 | 欄 | 說明 |
@@ -193,8 +203,9 @@ username  pass_hash  expire_ts  group  fixed_ip  max_online  name  enabled  phon
 | 8 | 是否啟用（`1`/`0`） |
 | 9 | 手機號碼 |
 | 10 | 備註（JSON 編碼，支援多行） |
+| 11 | 明文密碼（供管理頁檢視/匯出；此欄出現前建立的舊帳號為空） |
 
-`app/verify.sh` 在 OpenVPN 驗證階段讀取該檔案：檢查帳號存在、已啟用、密碼雜湊、是否過期。固定 IP 由 `ccd/<username>` 下發（`ifconfig-push`）。
+`app/verify.sh` 在 OpenVPN 驗證階段讀取該檔案：檢查帳號存在、已啟用、密碼雜湊、是否過期。第 11 欄僅用於管理頁顯示與匯出密碼，`verify.sh` 仍只驗證第 2 欄雜湊；舊帳號該欄為空，需在編輯視窗重設一次密碼後才能檢視。固定 IP 由 `ccd/<username>` 下發（`ifconfig-push`）。
 
 > 注意：固定 IP 使用 `topology subnet`，`ifconfig-push` 的遮罩需與 VPN 網段一致；修改 VPN 網段後要同步更新所有固定 IP 帳號。
 
@@ -231,6 +242,8 @@ username  pass_hash  expire_ts  group  fixed_ip  max_online  name  enabled  phon
 | GET | `/api/clients` | 線上用戶端 |
 | POST | `/api/client/<cn>/<action>` | `kill` / `block` / `unblock` / `limit` |
 | GET/POST | `/api/accounts` | 帳號列表 / 新建 |
+| GET | `/api/accounts/export` | 依目前篩選與分頁匯出本頁帳號 CSV（含密碼） |
+| GET | `/api/accounts/<username>` | 帳號詳情（含密碼） |
 | PUT/DELETE | `/api/accounts/<username>` | 修改 / 刪除 |
 | GET | `/api/accounts/<username>/ovpn` | 下載該帳號 `.ovpn` |
 | GET/POST | `/api/groups` | 群組列表 / 新建 |
@@ -257,7 +270,7 @@ username  pass_hash  expire_ts  group  fixed_ip  max_online  name  enabled  phon
 3. 掛載 `docker.sock` 等價於主機 root 權限，請限制容器與面板的存取範圍。
 4. 憑證備份包內含 **CA 私鑰、伺服器私鑰、帳號資料庫**，下載後請離線妥善保管，不要提交到程式碼倉庫。
 5. `.ovpn` 內含 CA 憑證與 tls-crypt 金鑰，等同於伺服器信任憑證，不要公開分享。
-6. 帳號密碼使用 SHA-256 儲存（與 OpenVPN `verify.sh` 檢查方式一致），未加鹽；本專案定位是輕量內網工具，不建議用於高安全要求場景。
+6. 帳號密碼第 2 欄使用 SHA-256 儲存（與 OpenVPN `verify.sh` 檢查方式一致），未加鹽；第 11 欄另存明文密碼供管理頁檢視與匯出，請據此限制資料目錄與備份的存取權限。本專案定位是輕量內網工具，不建議用於高安全要求場景。
 
 倉庫的 `.gitignore` 已排除憑證、金鑰、帳號資料庫、資料庫、日誌與 `.ovpn` 檔案，提交前仍建議自行檢查。
 

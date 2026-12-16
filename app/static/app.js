@@ -7,6 +7,8 @@ let GROUPS = [];       // 分组列表
 let CUR_GROUP = '';    // 当前筛选分组 id
 let GROUP_EDIT = null; // 当前编辑的分组 id(null=新增)
 let DEFAULT_GROUP = '';// 默认分组 id
+let ACCT_PAGE = 1;     // 账号列表当前页
+let ACCT_PWD_ORIG = '';// 编辑账号时的原密码（用于判断是否改密）
 
 const API = {
   async req(method, path, body) {
@@ -233,6 +235,7 @@ async function clientLimit(cn) {
 
 // ---------- 账号管理 ----------
 async function loadAccounts(page) {
+  ACCT_PAGE = page || 1;
   const search = $('acctSearch').value.trim();
   const size = $('acctSize').value;
   const gq = CUR_GROUP ? '&group=' + encodeURIComponent(CUR_GROUP) : '';
@@ -257,6 +260,23 @@ async function loadAccounts(page) {
     }
     renderPager('acctPager', d.page, d.total, d.size, loadAccounts);
   } catch(e) {}
+}
+async function exportAccounts() {
+  const search = $('acctSearch').value.trim();
+  const size = $('acctSize').value;
+  const page = ACCT_PAGE || 1;
+  const gq = CUR_GROUP ? '&group=' + encodeURIComponent(CUR_GROUP) : '';
+  try {
+    const r = await API.req('GET', '/api/accounts/export?search=' + encodeURIComponent(search) + gq + '&page=' + page + '&size=' + size);
+    if (!r.ok) { toast('导出失败'); return; }
+    const blob = await r.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'accounts_page' + page + '.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+    URL.revokeObjectURL(a.href);
+    toast('已导出当前页账号（含密码）');
+  } catch(e) { toast('导出失败'); }
 }
 async function delAccount(u) {
   if (!confirm('确认删除账号 ' + u + ' ?')) return;
@@ -450,9 +470,12 @@ async function delGroup(gid) {
 }
 function openAcctModal(username) {
   ACCT_EDIT = username || null;
+  ACCT_PWD_ORIG = '';
   $('acctModalTitle').textContent = username ? '编辑账号：' + username : '新增账号';
   $('f_msg').textContent = '';
-  $('f_password').value = ''; $('f_days').value = ''; $('f_date').value = '';
+  $('f_password').value = ''; $('f_password').placeholder = '';
+  $('f_password_lbl').textContent = username ? '（当前密码，可直接修改）' : '（留空随机生成）';
+  $('f_days').value = ''; $('f_date').value = '';
   fillGroupSelect($('f_group'));
   if (username) {
     $('f_username').value = username; $('f_username').disabled = true;
@@ -461,31 +484,33 @@ function openAcctModal(username) {
     $('f_name').value = ''; $('f_group').value = DEFAULT_GROUP; $('f_fixedip').value = ''; $('f_maxonline').value = '1';
     $('f_phone').value = ''; $('f_remark').value = '';
   }
-  // 编辑时拉取当前值
+  // 编辑时拉取当前值（含明文密码）
   if (username) {
-    API.json('GET', '/api/accounts?search=' + encodeURIComponent(username) + '&page=1&size=100').then(d => {
-      const a = (d.list || []).find(x => x.username === username);
-      if (a) {
-        $('f_name').value = a.name; $('f_group').value = a.group;
-        $('f_fixedip').value = a.fixed_ip === '0' ? '' : a.fixed_ip;
-        $('f_maxonline').value = a.max_online;
-        $('f_phone').value = a.phone || ''; $('f_remark').value = a.remark || '';
-        if (a.expire_ts) {
-          const dt = new Date(a.expire_ts * 1000);
-          const d0 = new Date(dt); d0.setHours(0, 0, 0, 0);
-          $('f_date').value = _fmtDate(dt);
-          $('f_days').value = Math.max(0, Math.round((d0 - _today0()) / 86400000));
-        }
+    API.json('GET', '/api/accounts/' + encodeURIComponent(username)).then(a => {
+      if (!a || a.error) return;
+      $('f_name').value = a.name || ''; $('f_group').value = a.group || '';
+      $('f_fixedip').value = a.fixed_ip === '0' ? '' : a.fixed_ip;
+      $('f_maxonline').value = a.max_online;
+      $('f_phone').value = a.phone || ''; $('f_remark').value = a.remark || '';
+      ACCT_PWD_ORIG = a.password || '';
+      $('f_password').value = ACCT_PWD_ORIG;
+      if (!ACCT_PWD_ORIG) $('f_password').placeholder = '未记录，可在此重设密码';
+      if (a.expire_ts) {
+        const dt = new Date(a.expire_ts * 1000);
+        const d0 = new Date(dt); d0.setHours(0, 0, 0, 0);
+        $('f_date').value = _fmtDate(dt);
+        $('f_days').value = Math.max(0, Math.round((d0 - _today0()) / 86400000));
       }
-    });
+    }).catch(() => {});
   }
   $('acctModal').style.display = 'flex';
 }
 function closeAcctModal() { $('acctModal').style.display = 'none'; }
 async function saveAccount() {
+  const pwd = $('f_password').value;
   const body = {
     name: $('f_name').value.trim(), username: $('f_username').value.trim(),
-    password: $('f_password').value, group: $('f_group').value,
+    password: ACCT_EDIT ? (pwd === ACCT_PWD_ORIG ? '' : pwd) : pwd, group: $('f_group').value,
     fixed_ip: $('f_fixedip').value.trim(), max_online: Number($('f_maxonline').value) || 1,
     phone: $('f_phone').value.trim(), remark: $('f_remark').value,
     expire_days: $('f_days').value || undefined, expire_date: $('f_date').value || undefined
